@@ -411,3 +411,93 @@ test('投稿の画像: 記録が無くても作れる（棒も線も出さない
   const card = C.shareCard({ date: '2026年11月27日（金）', streak: 0, today: 0, week: 0, total: 0, heat: A.heatmap(daily, now, 34), series: A.dailySeries(daily, '30', now) });
   assert.doesNotMatch(card.svg, /NaN|undefined|Infinity|data-bar=|<path/);
 });
+
+/* ===================== 結果の投稿 ===================== */
+
+const Qz = require('../quiz.js');
+const Ch = require('../charts.js');
+
+function finishedOf(points, picks, extra) {
+  const questions = picks.map((_, i) => Object.assign({ id: 'q' + i, question: 'ひみつの問題文' + i, choices: ['a', 'b', 'c', 'd'], answer: 1 },
+    points ? { points: points[i] } : {}));
+  const set = { id: 's', title: '1級 第9回', questions };
+  const index = {};
+  const answers = {};
+  const order = questions.map((q, i) => {
+    const key = 's::' + q.id;
+    index[key] = { set, question: q, index: i };
+    answers[key] = { order: [0, 1, 2, 3], picked: picks[i], correct: picks[i] === 0, lucky: false };
+    return key;
+  });
+  return { f: Object.assign({ mode: 'seq', order, answers }, extra || {}), index };
+}
+
+test('結果の要約: 通しの回は正解数・正答率・得点を数え、まぐれは不正解にする', () => {
+  const { f, index } = finishedOf([2, 2, 3, 3], [0, 0, 0, 1]);
+  f.answers['s::q1'].lucky = true;
+  const r = Qz.resultSummary(f, index);
+  assert.deepStrictEqual([r.correct, r.total, r.rate, r.points, r.maxPoints, r.lucky, r.blank], [2, 4, 50, 5, 10, 1, 0]);
+  assert.deepStrictEqual(r.marks, ['ok', 'ng', 'ok', 'ng']);
+  assert.strictEqual(r.title, '1級 第9回');
+  assert.strictEqual(r.mock, null);
+});
+
+test('結果の要約: 模擬試験の練習は、制限時間内の答えを主に出し、時間外を含めた結果を添える', () => {
+  const points = [30, 30, 20, 20];
+  const { f, index } = finishedOf(points, [0, 0, 0, null], { mode: 'mock', practice: true, elapsedSec: 3100, limitSec: 3000, auto: false });
+  f.inTime = { 's::q0': 0, 's::q1': 0, 's::q2': null, 's::q3': null };
+  const r = Qz.resultSummary(f, index);
+  assert.deepStrictEqual([r.correct, r.points, r.blank], [2, 60, 2]);
+  assert.deepStrictEqual(r.marks, ['ok', 'ok', 'blank', 'blank']);
+  assert.deepStrictEqual(r.mock.all, { correct: 3, points: 80 });
+  assert.strictEqual(r.mock.over, true);
+  assert.deepStrictEqual(r.mock.pass, { line: 70, ok: false, short: 10 });
+});
+
+test('結果の要約: リハーサルは提出した答えで数え、100点満点でなければ合格ラインを出さない', () => {
+  const { f, index } = finishedOf([2, 2], [0, null], { mode: 'mock', practice: false, elapsedSec: 100, limitSec: 3000, auto: false });
+  f.inTime = { 's::q0': 0, 's::q1': null };
+  const r = Qz.resultSummary(f, index);
+  assert.deepStrictEqual([r.correct, r.blank, r.mock.pass, r.mock.over], [1, 1, null, false]);
+});
+
+test('結果の投稿の文章: 名前の有無と、模擬試験の呼び方', () => {
+  const { f, index } = finishedOf([2, 2], [0, 1]);
+  const r = Qz.resultSummary(f, index);
+  assert.strictEqual(A.resultShareText(r, r.title), '4択ドリルで「1級 第9回」を解いた。2問中1問正解（50%）。得点 2 / 4点。');
+  assert.strictEqual(A.resultShareText(r, ''), '4択ドリルで、2問中1問正解（50%）。得点 2 / 4点。');
+  const m = finishedOf(null, [0], { mode: 'mock', practice: false, elapsedSec: 1, limitSec: 3000 });
+  assert.strictEqual(A.resultShareText(Qz.resultSummary(m.f, m.index), ''), '4択ドリルの模擬試験（リハーサル）で、1問中1問正解（100%）。');
+});
+
+test('結果の画像: 数字と正誤の並びが入り、問題文は入らない。名前は指定したときだけ', () => {
+  const { f, index } = finishedOf([2, 2, 3], [0, 1, 0]);
+  const r = Qz.resultSummary(f, index);
+  const card = Ch.resultCard({ date: '2026年11月29日（日）', title: r.title, mode: '問題集ごとに通し', result: r });
+  assert.deepStrictEqual([card.width, card.height], [1200, 675]);
+  assert.strictEqual(card.svg.match(/data-mark=/g).length, 3);
+  assert.match(card.svg, /1級 第9回/);
+  assert.match(card.svg, /得点/);
+  assert.doesNotMatch(card.svg, /ひみつ|合格ライン|NaN|undefined|Infinity|class=/);
+  const noName = Ch.resultCard({ date: 'd', title: '', mode: 'm', result: r });
+  assert.doesNotMatch(noName.svg, /第9回/);
+});
+
+test('結果の画像: 問題が多すぎてマスが入らないときは、割合の帯にする', () => {
+  const { f, index } = finishedOf(null, Array.from({ length: 600 }, (_, i) => i % 2));
+  const r = Qz.resultSummary(f, index);
+  const card = Ch.resultCard({ date: 'd', title: '<長い&名前>'.repeat(10), mode: 'm', result: r });
+  assert.doesNotMatch(card.svg, /data-mark=|NaN|undefined|<長い/);
+  assert.strictEqual(card.svg.match(/data-share=/g).length, 2);
+});
+
+test('結果の投稿: 練習で時間を超えた回は、文章も画像も制限時間内の結果だと分かる', () => {
+  const { f, index } = finishedOf([50, 50], [0, 0], { mode: 'mock', practice: true, elapsedSec: 3100, limitSec: 3000 });
+  f.inTime = { 's::q0': 0, 's::q1': null };
+  const r = Qz.resultSummary(f, index);
+  assert.strictEqual(A.resultShareText(r, ''), '4択ドリルの模擬試験（練習）で、制限時間内は2問中1問正解（50%）。得点 50 / 100点。');
+  const card = Ch.resultCard({ date: 'd', title: '', mode: 'm', result: r });
+  assert.match(card.svg, /正解（制限時間内）/);
+  assert.match(card.svg, /制限時間内の未解答 1問/);
+  assert.match(card.svg, /時間外の答えを含めると 2問正解・100点/);
+});

@@ -379,8 +379,129 @@ var QD_CHARTS = (function () {
     return { svg: s, width: SHARE_W, height: SHARE_H };
   }
 
+  var RESULT_W = 1200, RESULT_H = 675;
+  var RESULT_COLOR = { ok: '#7eb8da', ng: '#d9737b', blank: '#30363d' };
+  var RESULT_LABEL = { ok: '正解', ng: '不正解', blank: '未解答' };
+
+  /** 文字の幅の見積もり（文字の大きさを1とする）。全角は1、それ以外は0.62 */
+  function textWidth(s) {
+    return Array.from(String(s)).reduce(function (n, c) { return n + (c.charCodeAt(0) < 0x2000 ? 0.62 : 1); }, 0);
+  }
+
+  /** 幅 w に収まる文字の大きさ（上限 max） */
+  function fitSize(s, w, max) {
+    return Math.min(max, Math.floor(w / Math.max(1, textWidth(s))));
+  }
+
+  /** 問ごとの正誤を、出題順のマスで並べる。入りきらない数のときは null */
+  function resultCells(n, w, h) {
+    for (var size = 44; size >= 10; size -= 1) {
+      var gap = Math.max(3, Math.round(size / 6));
+      var cols = Math.floor((w + gap) / (size + gap));
+      var rows = Math.ceil(n / cols);
+      if (rows * (size + gap) - gap <= h) return { size: size, gap: gap, cols: cols, rows: rows };
+    }
+    return null;
+  }
+
+  function clock(sec) {
+    var s = Math.max(0, Math.round(sec));
+    var pad = function (v) { return (v < 10 ? '0' : '') + v; };
+    return pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+  }
+
+  /**
+   * 解き終わった回の結果を1枚の画像（1200×675）にする SVG の文字列。
+   * info: { date（表示用の日付）, title（問題集の名前。空なら入れない）, mode（出題方法の表示名）,
+   *         result（QD_QUIZ.resultSummary の返り値） }。
+   * 問題文・選択肢・解説は入れない（公開の場に投稿しても、問題の中身が出ないように）。
+   */
+  function resultCard(info) {
+    var r = info.result, m = r.mock;
+    var s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + RESULT_W + '" height="' + RESULT_H + '" viewBox="0 0 ' + RESULT_W + ' ' + RESULT_H +
+      '" font-family="' + SHARE_FONT + '">';
+    s += '<rect width="' + RESULT_W + '" height="' + RESULT_H + '" fill="#0d1117"/>';
+    s += shareText1(56, 70, 32, '#7eb8da', '4択ドリル　結果', ' font-weight="700"');
+    s += shareText1(RESULT_W - 56, 70, 28, '#8b949e', info.date, ' text-anchor="end"');
+    var top = 122;
+    if (info.title) {
+      s += shareText1(56, 144, fitSize(info.title, RESULT_W - 112, 54), '#e6edf3', info.title, ' font-weight="700"');
+      top = 194;
+    }
+    s += shareText1(56, top, 28, '#8b949e', info.mode);
+
+    var tiles = [
+      { label: m && m.over ? '正解（制限時間内）' : '正解', value: num(r.correct), unit: '/ ' + num(r.total) + '問', main: true },
+      { label: '正答率', value: String(r.rate), unit: '%' },
+    ];
+    if (r.hasPoints) tiles.push({ label: m && m.over ? '得点（制限時間内）' : '得点', value: num(r.points), unit: '/ ' + num(r.maxPoints) + '点' });
+    var plain = !m && !r.blank && !r.lucky;   // 下に添える注記が無い
+    var gap = 20, tw = (RESULT_W - 112 - gap * (tiles.length - 1)) / tiles.length, th = plain ? 210 : 170, ty = plain ? 232 : 220;
+    tiles.forEach(function (t, i) {
+      var x = r1(56 + i * (tw + gap));
+      var size = Math.min(92, Math.floor((tw - 64) / (t.value.length * 0.62 + textWidth(t.unit) * 0.36 + 0.2)));
+      s += '<rect x="' + x + '" y="' + ty + '" width="' + r1(tw) + '" height="' + th + '" rx="22" fill="#1a1a2e" stroke="' +
+        (t.main ? '#7eb8da' : '#30363d') + '" stroke-width="' + (t.main ? 3 : 2) + '"/>';
+      s += shareText1(r1(x + 28), ty + (plain ? 58 : 48), 28, t.main ? '#7eb8da' : '#8b949e', t.label, ' font-weight="700"');
+      s += '<text x="' + r1(x + 28) + '" y="' + (ty + (plain ? 166 : 138)) + '" font-size="' + size + '" font-weight="700" fill="' +
+        (t.main ? '#7eb8da' : '#e6edf3') + '">' + esc(t.value) + '<tspan font-size="' + Math.round(size * 0.36) + '" fill="#8b949e" dx="10">' +
+        esc(t.unit) + '</tspan></text>';
+    });
+
+    var notes = [];
+    if (m && m.pass) {
+      notes.push({ text: '合格ライン ' + m.pass.line + '点：' + (m.pass.ok ? '超えました' : 'あと ' + m.pass.short + '点'),
+        color: m.pass.ok ? '#f2c46d' : '#e6edf3' });
+    }
+    if (m) {
+      notes.push({ text: '所要時間 ' + clock(m.elapsedSec) + '（制限 ' + clock(m.limitSec) + '）' + (m.auto ? '・時間切れで提出' : ''), color: '#e6edf3' });
+    }
+    if (m && m.over) {
+      notes.push({ text: '時間外の答えを含めると ' + m.all.correct + '問正解' + (r.hasPoints ? '・' + m.all.points + '点' : ''), color: '#8b949e' });
+    }
+    var counted = [];
+    if (r.blank) counted.push((m && m.over ? '制限時間内の未解答 ' : '未解答 ') + r.blank + '問');
+    if (r.lucky) counted.push('まぐれ ' + r.lucky + '問');
+    if (counted.length) notes.push({ text: counted.join('・') + '（不正解として数えています）', color: '#8b949e' });
+    // 2列に並べる（行数を抑えて、下の正誤の並びの場所を空ける）
+    notes.forEach(function (n, i) {
+      var w = (RESULT_W - 112 - 24) / 2;
+      s += shareText1(56 + (i % 2) * (w + 24), 434 + Math.floor(i / 2) * 38, fitSize(n.text, w, 26), n.color, n.text);
+    });
+
+    var gridTop = plain ? 512 : 530, gridH = 98, gridW = RESULT_W - 112;
+    var kinds = ['ok', 'ng', 'blank'].filter(function (k) { return r.marks.indexOf(k) >= 0; });
+    s += shareText1(56, gridTop - 18, 22, '#8b949e', '問ごとの結果（出題順）');
+    var lx = RESULT_W - 56;
+    kinds.slice().reverse().forEach(function (k) {
+      var w = textWidth(RESULT_LABEL[k]) * 22;
+      s += shareText1(lx, gridTop - 18, 22, '#8b949e', RESULT_LABEL[k], ' text-anchor="end"');
+      s += '<rect x="' + r1(lx - w - 26) + '" y="' + (gridTop - 35) + '" width="18" height="18" rx="4" fill="' + RESULT_COLOR[k] + '"/>';
+      lx -= w + 52;
+    });
+    var c = resultCells(r.marks.length, gridW, gridH);
+    if (c) {
+      r.marks.forEach(function (k, i) {
+        s += '<rect data-mark="' + k + '" x="' + (56 + (i % c.cols) * (c.size + c.gap)) + '" y="' + (gridTop + Math.floor(i / c.cols) * (c.size + c.gap)) +
+          '" width="' + c.size + '" height="' + c.size + '" rx="' + Math.max(2, Math.round(c.size / 6)) + '" fill="' + RESULT_COLOR[k] + '"/>';
+      });
+    } else {
+      // マスが入りきらないほど多いときは、割合の帯にする
+      var x = 56;
+      kinds.forEach(function (k) {
+        var w = gridW * r.marks.filter(function (v) { return v === k; }).length / r.marks.length;
+        s += '<rect data-share="' + k + '" x="' + r1(x) + '" y="' + gridTop + '" width="' + r1(w) + '" height="44" fill="' + RESULT_COLOR[k] + '"/>';
+        x += w;
+      });
+    }
+    s += shareText1(RESULT_W - 56, RESULT_H - 14, 18, '#6e7681', 'ysmrastro.github.io/toolbox/quiz-drill', ' text-anchor="end"');
+    s += '</svg>';
+    return { svg: s, width: RESULT_W, height: RESULT_H };
+  }
+
   return {
     shareCard: shareCard,
+    resultCard: resultCard,
     esc: esc,
     num: num,
     md: md,

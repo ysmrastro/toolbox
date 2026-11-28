@@ -130,6 +130,17 @@ var QD_ANALYSIS = (function () {
   }
 
   /**
+   * 解き終わった回の投稿の文章の下書き。s は QD_QUIZ.resultSummary の返り値。title が空なら問題集の名前を入れない。
+   */
+  function resultShareText(s, title) {
+    var head = '4択ドリル' + (s.mock ? 'の模擬試験（' + (s.mock.practice ? '練習' : 'リハーサル') + '）' : '') + 'で' +
+      (title ? '「' + title + '」を解いた。' : '、');
+    var text = head + (s.mock && s.mock.over ? '制限時間内は' : '') + s.total + '問中' + s.correct + '問正解（' + s.rate + '%）。';
+    if (s.hasPoints) text += '得点 ' + s.points + ' / ' + s.maxPoints + '点。';
+    return text;
+  }
+
+  /**
    * 期間の始まりの日の鍵。range は '30' | '90' | '365'（今日を含めてその日数）か 'all'（最初に解いた日から）。
    * 'all' で記録が無ければ 30日にする（枠を見せるため）。
    */
@@ -388,6 +399,7 @@ var QD_ANALYSIS = (function () {
     heatLevel: heatLevel,
     heatmap: heatmap,
     shareText: shareText,
+    resultShareText: resultShareText,
     milestones: milestones,
     recentResults: recentResults,
     mastery: mastery,
