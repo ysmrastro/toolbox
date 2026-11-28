@@ -432,7 +432,7 @@ var QD_CHARTS = (function () {
 
     var tiles = [
       { label: m && m.over ? '正解（制限時間内）' : '正解', value: num(r.correct), unit: '/ ' + num(r.total) + '問', main: true },
-      { label: '正答率', value: String(r.rate), unit: '%' },
+      { label: m && m.over ? '正答率（制限時間内）' : '正答率', value: String(r.rate), unit: '%' },
     ];
     if (r.hasPoints) tiles.push({ label: m && m.over ? '得点（制限時間内）' : '得点', value: num(r.points), unit: '/ ' + num(r.maxPoints) + '点' });
     var plain = !m && !r.blank && !r.lucky;   // 下に添える注記が無い

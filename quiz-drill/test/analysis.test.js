@@ -498,6 +498,7 @@ test('結果の投稿: 練習で時間を超えた回は、文章も画像も制
   assert.strictEqual(A.resultShareText(r, ''), '4択ドリルの模擬試験（練習）で、制限時間内は2問中1問正解（50%）。得点 50 / 100点。');
   const card = Ch.resultCard({ date: 'd', title: '', mode: 'm', result: r });
   assert.match(card.svg, /正解（制限時間内）/);
+  assert.match(card.svg, /正答率（制限時間内）/);
   assert.match(card.svg, /制限時間内の未解答 1問/);
   assert.match(card.svg, /時間外の答えを含めると 2問正解・100点/);
 });
