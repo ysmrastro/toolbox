@@ -578,16 +578,114 @@
 
   var SHARE_WEEKS = 34;
   var SHARE_TAGS_KEY = 'quiz-drill.share-tags';
-  var SHARE_FILE_NAME = 'quiz-drill-記録.png';
-  var share = { file: null, url: null, token: 0 };
 
-  function closeShare() {
-    share.token += 1;
-    share.file = null;
-    if (share.url) { URL.revokeObjectURL(share.url); share.url = null; }
-    $('share-panel').hidden = true;
-    $('share-image').removeAttribute('src');
+  /**
+   * 投稿の欄1つぶん。id は 欄が pre + '-panel' など、ボタンが 'btn-' + pre など。
+   * 画像（card は QD_CHARTS が返す { svg, width, height }）を先に作って見せ、共有は次のボタンで行う
+   * （iPhone は、押した操作の中でないと共有を開けない）。
+   */
+  function sharePanel(pre, fileName) {
+    var st = { file: null, url: null, token: 0, draft: '' };
+    var el = function (name) { return $(pre + '-' + name); };
+    var shareBtn = function () { return $('btn-' + pre); };
+    var saveBtn = function () { return $('btn-' + pre + '-save'); };
+
+    function showMessageLine(message) {
+      el('msg').textContent = message;
+      el('msg').hidden = false;
+    }
+
+    function message() {
+      return [el('text').value.trim(), el('tags').value.trim()].filter(Boolean).join('\n');
+    }
+
+    function copy() {
+      return navigator.clipboard && navigator.clipboard.writeText
+        ? navigator.clipboard.writeText(message())
+        : Promise.reject(new Error('clipboard'));
+    }
+
+    function close() {
+      st.token += 1;
+      st.file = null;
+      if (st.url) { URL.revokeObjectURL(st.url); st.url = null; }
+      el('panel').hidden = true;
+      el('image').removeAttribute('src');
+    }
+
+    /** 画像を作り直して差し替える。作っている間は、共有と保存を押せないようにする */
+    function draw(card, scroll) {
+      st.token += 1;
+      var token = st.token;
+      st.file = null;
+      shareBtn().hidden = true;
+      saveBtn().disabled = true;
+      svgToPng(card).then(function (blob) {
+        if (token !== st.token) return;
+        if (st.url) URL.revokeObjectURL(st.url);
+        st.url = URL.createObjectURL(blob);
+        el('image').src = st.url;
+        saveBtn().disabled = false;
+        try {
+          st.file = new File([blob], fileName, { type: 'image/png' });
+        } catch (e) { st.file = null; }
+        shareBtn().hidden = !(st.file && navigator.share && navigator.canShare && navigator.canShare({ files: [st.file] }));
+        if (scroll) el('panel').scrollIntoView({ block: 'nearest' });
+      }).catch(function () {
+        if (token !== st.token) return;
+        showMessageLine('画像を作れませんでした。');
+      });
+    }
+
+    shareBtn().addEventListener('click', function () {
+      if (!st.file) return;
+      var text = message();
+      // 共有先によっては画像だけを受け取って文章を捨てるので、先にクリップボードにも入れておく
+      copy().then(function () {
+        showMessageLine('文章はコピーもしてあります。投稿画面に文章が入らないときは、貼り付けてください。');
+      }, function () { /* コピーできなくても、共有はする */ });
+      navigator.share({ files: [st.file], text: text }).catch(function (e) {
+        if (e && e.name === 'AbortError') return;   // 共有を取り消しただけ
+        showMessageLine('共有できませんでした。「画像を保存」と「文章をコピー」を使ってください。');
+      });
+    });
+    saveBtn().addEventListener('click', function () {
+      if (!st.url) return;
+      var a = document.createElement('a');
+      a.href = st.url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+    $('btn-' + pre + '-copy').addEventListener('click', function () {
+      copy().then(function () { showMessageLine('文章をコピーしました。'); },
+        function () { showMessageLine('コピーできませんでした。欄の文章を選んでコピーしてください。'); });
+    });
+    el('tags').addEventListener('input', function () { saveShareTags(el('tags').value); });
+
+    return {
+      close: close,
+      open: function (card, draft) {
+        close();
+        st.draft = draft;
+        el('panel').hidden = false;
+        el('text').value = draft;
+        el('tags').value = loadShareTags();
+        el('msg').hidden = true;
+        draw(card, true);
+      },
+      /** 画像を作り直す。文章は、下書きのまま直していなければ入れ替える */
+      update: function (card, draft) {
+        if (el('text').value === st.draft) { el('text').value = draft; st.draft = draft; }
+        el('msg').hidden = true;
+        draw(card, false);
+      },
+    };
   }
+
+  var recordShare = sharePanel('share', 'quiz-drill-記録.png');
+  var resultShare = sharePanel('rshare', 'quiz-drill-結果.png');
 
   /** SVG の文字列を PNG の Blob にする */
   function svgToPng(card) {
@@ -605,90 +703,38 @@
     });
   }
 
-  /** 画像を先に作って見せる。共有は次のボタンで行う（iPhone は、押した操作の中でないと共有を開けない） */
-  function onShareMake() {
-    var now = new Date();
-    var daily = AN.dailyCounts(state.log);
-    var sum = AN.summaryCards(daily, now);
-    var card = CH.shareCard({
-      date: now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日（' + WEEK_NAMES[now.getDay()] + '）',
-      streak: sum.streak, today: sum.today, week: sum.week, total: sum.total,
-      heat: AN.heatmap(daily, now, SHARE_WEEKS),
-      series: AN.dailySeries(daily, '30', now),
-    });
-    closeShare();
-    var token = share.token;
-    $('share-panel').hidden = false;
-    $('btn-share').hidden = true;
-    $('btn-share-save').disabled = true;
-    $('share-text').value = AN.shareText(sum);
-    $('share-tags').value = loadShareTags();
-    $('share-msg').hidden = true;
-    svgToPng(card).then(function (blob) {
-      if (token !== share.token) return;
-      share.url = URL.createObjectURL(blob);
-      $('share-image').src = share.url;
-      $('btn-share-save').disabled = false;
-      try {
-        share.file = new File([blob], SHARE_FILE_NAME, { type: 'image/png' });
-      } catch (e) { share.file = null; }
-      $('btn-share').hidden = !(share.file && navigator.share && navigator.canShare && navigator.canShare({ files: [share.file] }));
-      $('share-panel').scrollIntoView({ block: 'nearest' });
-    }).catch(function () {
-      if (token !== share.token) return;
-      showShareMessage('画像を作れませんでした。');
-    });
-  }
-
   function loadShareTags() {
     try { return localStorage.getItem(SHARE_TAGS_KEY) || ''; } catch (e) { return ''; }
   }
 
-  function saveShareTags() {
-    try { localStorage.setItem(SHARE_TAGS_KEY, $('share-tags').value); } catch (e) { /* 覚えられなくても投稿はできる */ }
+  function saveShareTags(value) {
+    try { localStorage.setItem(SHARE_TAGS_KEY, value); } catch (e) { /* 覚えられなくても投稿はできる */ }
   }
 
-  function shareMessageText() {
-    return [$('share-text').value.trim(), $('share-tags').value.trim()].filter(Boolean).join('\n');
+  function todayText(now) {
+    return now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日（' + WEEK_NAMES[now.getDay()] + '）';
   }
 
-  function showShareMessage(message) {
-    $('share-msg').textContent = message;
-    $('share-msg').hidden = false;
+  function onShareMake() {
+    var now = new Date();
+    var daily = AN.dailyCounts(state.log);
+    var sum = AN.summaryCards(daily, now);
+    recordShare.open(CH.shareCard({
+      date: todayText(now),
+      streak: sum.streak, today: sum.today, week: sum.week, total: sum.total,
+      heat: AN.heatmap(daily, now, SHARE_WEEKS),
+      series: AN.dailySeries(daily, '30', now),
+    }), AN.shareText(sum));
   }
 
-  function copyShareText() {
-    return navigator.clipboard && navigator.clipboard.writeText
-      ? navigator.clipboard.writeText(shareMessageText())
-      : Promise.reject(new Error('clipboard'));
-  }
-
-  function onShare() {
-    if (!share.file) return;
-    var text = shareMessageText();
-    // 共有先によっては画像だけを受け取って文章を捨てるので、先にクリップボードにも入れておく
-    copyShareText().then(function () {
-      showShareMessage('文章はコピーもしてあります。投稿画面に文章が入らないときは、貼り付けてください。');
-    }, function () { /* コピーできなくても、共有はする */ });
-    navigator.share({ files: [share.file], text: text }).catch(function (e) {
-      if (e && e.name === 'AbortError') return;   // 共有を取り消しただけ
-      showShareMessage('共有できませんでした。「画像を保存」と「文章をコピー」を使ってください。');
-    });
-  }
-
-  function onShareSave() {
-    if (!share.url) return;
-    var a = document.createElement('a');
-    a.href = share.url;
-    a.download = SHARE_FILE_NAME;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
-
-  function onShareCopy() {
-    copyShareText().then(function () { showShareMessage('文章をコピーしました。'); },
-      function () { showShareMessage('コピーできませんでした。欄の文章を選んでコピーしてください。'); });
+  /** 結果の画面の投稿。method は resultShare.open（開く）か resultShare.update（名前の有無を切り替える） */
+  function showResultShare(method) {
+    var f = state.finished;
+    if (!f) return;
+    var r = Q.resultSummary(f, state.index);
+    var title = $('rshare-name').checked ? r.title : '';
+    var mode = (MODE_NAMES[f.mode] || '') + (r.mock ? '（' + (r.mock.practice ? '練習' : 'リハーサル') + '）' : '');
+    method(CH.resultCard({ date: todayText(new Date()), title: title, mode: mode, result: r }), AN.resultShareText(r, title));
   }
 
   /* ===================== 分析 ===================== */
@@ -753,7 +799,7 @@
       heat: AN.heatmap(daily, now),
     };
     renderAnSummary(AN.summaryCards(daily, now), animate);
-    closeShare();   // 記録が変わっているかもしれないので、作った画像は閉じる
+    recordShare.close();   // 記録が変わっているかもしれないので、作った画像は閉じる
     an.widths = {};
     drawAnCharts(animate);
     renderAnDonut(AN.mastery(state.sets, state.log), animate);
@@ -2403,11 +2449,7 @@
   function renderResultExtra(f, sc) {
     var lines = [];
     if (f.mode === 'mock') {
-      var within = Q.score(f.order.map(function (k) {
-        var q = state.index[k].question;
-        var picked = f.inTime ? f.inTime[k] : f.answers[k].picked;
-        return { key: k, question: q, correct: picked !== null && picked !== undefined && Q.isCorrectOriginal(q, picked) };
-      }));
+      var within = Q.resultSummary(f, state.index).mock.within;
       if (f.practice) {
         var gain = sc.points - within.points;
         lines.push('制限時間内の得点 ' + within.points + '点。時間外の答えを含めると ' + sc.points + '点（' +
@@ -2439,6 +2481,8 @@
   }
 
   function renderResult() {
+    resultShare.close();   // 前の回の画像を残さない
+    $('rshare-name').checked = true;
     var f = state.finished;
     var results = f.order.map(function (k) {
       return { key: k, question: state.index[k].question, correct: Q.answerCorrect(f.answers[k]) };
@@ -2739,10 +2783,8 @@
   $('btn-lucky').addEventListener('click', onLucky);
   $('btn-ask-copy').addEventListener('click', onAskCopy);
   $('btn-share-make').addEventListener('click', onShareMake);
-  $('btn-share').addEventListener('click', onShare);
-  $('btn-share-save').addEventListener('click', onShareSave);
-  $('btn-share-copy').addEventListener('click', onShareCopy);
-  $('share-tags').addEventListener('input', saveShareTags);
+  $('btn-rshare-make').addEventListener('click', function () { showResultShare(resultShare.open); });
+  $('rshare-name').addEventListener('change', function () { showResultShare(resultShare.update); });
   $('btn-quit').addEventListener('click', onQuit);
   $('btn-retry').addEventListener('click', onRetry);
   $('btn-home').addEventListener('click', function () { renderHome(); showScreen('home'); });

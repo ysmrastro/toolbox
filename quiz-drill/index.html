@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <!-- HTML と JS の版が食い違ったまま起動しないようにするための印（app.js が version.js と突き合わせる） -->
-  <meta name="app-version" content="1.3.1">
+  <meta name="app-version" content="1.4.0">
   <title>4択ドリル | ysmrastro toolbox</title>
   <meta name="description" content="自分で用意した4択問題のファイルを読み込んで、スマホで解いて練習する。問題は端末の中にだけ保存されます。">
 
@@ -30,7 +30,7 @@
   <link rel="stylesheet" href="../shared/css/reset.css">
   <link rel="stylesheet" href="../shared/css/components.css">
   <link rel="stylesheet" href="../shared/css/layout.css">
-  <link rel="stylesheet" href="style.css?v=1.3.1">
+  <link rel="stylesheet" href="style.css?v=1.4.0">
 </head>
 <body>
 
@@ -531,6 +531,25 @@
       <p id="r-extra" class="qd-note qd-prewrap" hidden></p>
     </div>
 
+    <!-- この回の結果を画像にして、共有シートから X などに投稿する -->
+    <div class="qd-share qd-share--result">
+      <button type="button" id="btn-rshare-make" class="tb-btn tb-btn--secondary tb-btn--block qd-big-btn">結果を画像にして投稿する</button>
+      <section id="rshare-panel" class="qd-card qd-share-panel" hidden>
+        <img id="rshare-image" class="qd-share-image qd-share-image--result" alt="この回の結果の画像">
+        <label class="qd-check"><input type="checkbox" id="rshare-name" checked> <span>画像と文章に問題集の名前を入れる</span></label>
+        <label class="tb-label" for="rshare-text">投稿の文章</label>
+        <textarea id="rshare-text" class="qd-share-input" rows="3"></textarea>
+        <label class="tb-label" for="rshare-tags">ハッシュタグ（この端末に覚えます）</label>
+        <input type="text" id="rshare-tags" class="qd-share-input" placeholder="#天文宇宙検定" autocomplete="off">
+        <button type="button" id="btn-rshare" class="tb-btn tb-btn--primary tb-btn--block qd-big-btn" hidden>共有する</button>
+        <div class="qd-share-btns">
+          <button type="button" id="btn-rshare-save" class="tb-btn tb-btn--secondary qd-big-btn">画像を保存</button>
+          <button type="button" id="btn-rshare-copy" class="tb-btn tb-btn--secondary qd-big-btn">文章をコピー</button>
+        </div>
+        <p id="rshare-msg" class="qd-ask-msg" role="status" hidden></p>
+      </section>
+    </div>
+
     <section class="qd-card">
       <h2 class="qd-card-title">間違えた問題</h2>
       <ul id="r-wrong" class="qd-wrong-list"></ul>
@@ -552,11 +571,11 @@
   <img id="lightbox-img" alt="">
 </div>
 
-<script src="version.js?v=1.3.1"></script>
-<script src="quiz.js?v=1.3.1"></script>
-<script src="analysis.js?v=1.3.1"></script>
-<script src="charts.js?v=1.3.1"></script>
-<script src="storage.js?v=1.3.1"></script>
-<script src="app.js?v=1.3.1"></script>
+<script src="version.js?v=1.4.0"></script>
+<script src="quiz.js?v=1.4.0"></script>
+<script src="analysis.js?v=1.4.0"></script>
+<script src="charts.js?v=1.4.0"></script>
+<script src="storage.js?v=1.4.0"></script>
+<script src="app.js?v=1.4.0"></script>
 </body>
 </html>

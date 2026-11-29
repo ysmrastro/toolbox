@@ -772,6 +772,64 @@ var QD_QUIZ = (function () {
     return s;
   }
 
+  /**
+   * 解き終わった回の要約。結果の画面と、投稿する画像・文章が同じ数字を使う。
+   * finished: { mode, order, answers: { key: { picked, correct, lucky } }, 模擬試験は practice, inTime, elapsedSec, limitSec, auto }。
+   * index: { key: { set, question } }。
+   * 返り値の correct・points・marks は、判定に使うほうの結果（模擬試験の練習モードは、制限時間内に選んでいた答え）。
+   * all は時間外の答えも含めた結果。marks は出題順の 'ok' | 'ng' | 'blank'。まぐれは不正解に数える。
+   */
+  function resultSummary(finished, index) {
+    var isMock = finished.mode === 'mock';
+    var titles = [];
+    var seen = {};
+    var allMarks = [], timedMarks = [], allRows = [], timedRows = [];
+    var lucky = 0;
+    finished.order.forEach(function (key) {
+      var entry = index[key];
+      var q = entry.question;
+      var a = finished.answers[key];
+      if (!seen['$' + entry.set.id]) { seen['$' + entry.set.id] = true; titles.push(entry.set.title); }
+      if (a && a.lucky) lucky += 1;
+      var ok = answerCorrect(a);
+      allRows.push({ question: q, correct: ok });
+      allMarks.push(ok ? 'ok' : (!a || a.picked === null ? 'blank' : 'ng'));
+      if (isMock) {
+        var picked = finished.inTime ? finished.inTime[key] : a.picked;
+        var has = picked !== null && picked !== undefined;
+        var within = has && isCorrectOriginal(q, picked);
+        timedRows.push({ question: q, correct: within });
+        timedMarks.push(within ? 'ok' : (has ? 'ng' : 'blank'));
+      }
+    });
+    var all = score(allRows);
+    var timed = isMock ? score(timedRows) : all;
+    var main = isMock && finished.practice ? timed : all;
+    var marks = isMock && finished.practice ? timedMarks : allMarks;
+    return {
+      title: titles.length === 1 ? titles[0] : titles.length + '個の問題集',
+      correct: main.correct,
+      total: main.total,
+      rate: main.total ? Math.round(main.correct / main.total * 100) : 0,
+      hasPoints: main.hasPoints,
+      points: main.points,
+      maxPoints: main.maxPoints,
+      lucky: lucky,
+      blank: marks.filter(function (m) { return m === 'blank'; }).length,
+      marks: marks,
+      mock: !isMock ? null : {
+        practice: !!finished.practice,
+        elapsedSec: finished.elapsedSec,
+        limitSec: finished.limitSec,
+        auto: !!finished.auto,
+        over: !!finished.practice && finished.elapsedSec > finished.limitSec,
+        all: { correct: all.correct, points: all.points },
+        within: timed,
+        pass: passResult(timed),   // 合格ラインは、制限時間内の得点で判定する
+      },
+    };
+  }
+
   /** 「第11回 問5」の形。no が無ければ問題集の中の位置（1 始まり）を使う */
   function questionLabel(set, question, index) {
     var no = question.no !== undefined ? question.no : index + 1;
@@ -1322,6 +1380,7 @@ var QD_QUIZ = (function () {
     questionLabel: questionLabel,
     circled: circled,
     askText: askText,
+    resultSummary: resultSummary,
     excerpt: excerpt,
     searchQuestions: searchQuestions,
     neighborKey: neighborKey,
